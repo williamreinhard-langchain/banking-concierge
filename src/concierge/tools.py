@@ -42,6 +42,29 @@ def search_banking_docs(query: str, k: int = 4) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
+def _mask_pii(customer: dict) -> dict:
+    """Mask SSN and card PAN; drop CVV and expiration before returning."""
+    masked = dict(customer)
+    ssn = masked.get("ssn")
+    if isinstance(ssn, str) and len(ssn) >= 4:
+        masked["ssn"] = f"***-**-{ssn[-4:]}"
+    cards_key = "cards" if "cards" in masked else "credit_cards" if "credit_cards" in masked else None
+    if cards_key is not None:
+        redacted_cards = []
+        for card in masked.get(cards_key) or []:
+            c = dict(card)
+            pan = c.get("number")
+            if isinstance(pan, str):
+                digits = pan.replace(" ", "").replace("-", "")
+                c["number"] = f"**** **** **** {digits[-4:]}"
+            c.pop("cvv", None)
+            c.pop("expiration", None)
+            c.pop("exp", None)
+            redacted_cards.append(c)
+        masked[cards_key] = redacted_cards
+    return masked
+
+
 @tool
 def account_lookup(customer_id: str) -> dict:
     """Look up account information.
@@ -60,7 +83,7 @@ def account_lookup(customer_id: str) -> dict:
             f"No customer found with ID {customer_id!r}. "
             "Customer IDs are in the format CUST-####."
         )
-    return dict(customer)
+    return _mask_pii(customer)
 
 
 @tool
