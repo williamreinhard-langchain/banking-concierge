@@ -93,6 +93,7 @@ export const sendMessage = (
   ctx: ChatApiContext,
   params: {
     threadId: string;
+    userId: string;
     messages: LangChainMessage[];
     config?: LangGraphSendMessageConfig & { abortSignal?: AbortSignal };
   },
@@ -103,6 +104,10 @@ export const sendMessage = (
     streamMode: ["messages-tuple", "values"],
     streamSubgraphs: true,
     onDisconnect: "cancel",
+    config: {
+      configurable: { thread_id: params.threadId },
+    },
+    metadata: { user_id: params.userId },
     // assistant-ui passes `abortSignal`; langgraph-sdk expects `signal`.
     ...(abortSignal && { signal: abortSignal }),
     ...(checkpointId && { checkpoint_id: checkpointId }),

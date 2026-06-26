@@ -17,6 +17,7 @@
  */
 
 export const API_KEY_STORAGE = "concierge:apiKey";
+export const USER_ID_STORAGE = "concierge:userId";
 
 export function resolveApiKey(): string | null {
   if (typeof window === "undefined") return null;
@@ -44,6 +45,21 @@ export function saveApiKey(apiKey: string): void {
     window.localStorage.setItem(API_KEY_STORAGE, apiKey);
   } catch {
     /* private-mode browsers etc. — caller can still pass it in memory */
+  }
+}
+
+export function resolveUserId(): string {
+  if (typeof window === "undefined") return "anonymous";
+  try {
+    const existing = window.localStorage.getItem(USER_ID_STORAGE);
+    if (existing) return existing;
+    const minted = `banker-${
+      window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2, 10)
+    }`;
+    window.localStorage.setItem(USER_ID_STORAGE, minted);
+    return minted;
+  } catch {
+    return "anonymous";
   }
 }
 

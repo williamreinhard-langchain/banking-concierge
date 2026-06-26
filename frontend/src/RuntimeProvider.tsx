@@ -18,6 +18,7 @@ import {
   submitFeedback,
   type ChatApiContext,
 } from "./lib/chatApi";
+import { resolveUserId } from "./lib/auth";
 
 type Props = {
   assistantId?: string;
@@ -117,6 +118,7 @@ export function RuntimeProvider({
       if (!externalId) throw new Error("Thread not found");
       yield* sendMessage(ctxRef.current, {
         threadId: externalId,
+        userId: resolveUserId(),
         messages,
         config,
       });
