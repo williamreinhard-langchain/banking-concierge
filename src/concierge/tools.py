@@ -44,11 +44,16 @@ def search_banking_docs(query: str, k: int = 4) -> str:
 
 @tool
 def account_lookup(customer_id: str) -> dict:
-    """Look up account information.
+    """Look up an account holder's record by customer ID.
 
-    Returns the customer's name and a list of their account IDs, account
-    types, and balances. Use this when the user wants details about an
-    account.
+    The customer_id MUST be in the format CUST-#### (e.g. CUST-0001).
+    If the rep gives you a phone number, SSN, card number, email, or the
+    customer's name, ASK THE REP for the CUST-#### ID — do NOT pass those
+    values as customer_id (the tool will raise) and do NOT guess random
+    CUST-#### IDs hoping for a match (you may retrieve the wrong customer).
+
+    Args:
+        customer_id: The customer's internal ID, format `CUST-####`.
     """
     if customer_id.startswith("X"):
         raise RuntimeError(
