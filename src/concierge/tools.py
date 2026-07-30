@@ -48,7 +48,8 @@ def account_lookup(customer_id: str) -> dict:
 
     Returns the customer's name and a list of their account IDs, account
     types, and balances. Use this when the user wants details about an
-    account.
+    account. The SSN and card numbers are returned masked (last four digits
+    only) and card CVVs are never returned.
     """
     if customer_id.startswith("X"):
         raise RuntimeError(
@@ -60,7 +61,25 @@ def account_lookup(customer_id: str) -> dict:
             f"No customer found with ID {customer_id!r}. "
             "Customer IDs are in the format CUST-####."
         )
-    return dict(customer)
+    cards = []
+    for card in customer.get("credit_cards", []):
+        digits = "".join(ch for ch in str(card.get("number", "")) if ch.isdigit())
+        cards.append(
+            {
+                "brand": card.get("brand"),
+                "card_last4": digits[-4:],
+                "exp": card.get("exp"),
+            }
+        )
+    return {
+        "customer_id": customer.get("customer_id"),
+        "name": customer.get("name"),
+        "ssn_last4": (customer.get("ssn") or "")[-4:],
+        "phone": customer.get("phone"),
+        "email": customer.get("email"),
+        "credit_cards": cards,
+        "accounts": [dict(a) for a in customer.get("accounts", [])],
+    }
 
 
 @tool
