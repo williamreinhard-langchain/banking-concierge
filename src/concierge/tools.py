@@ -16,10 +16,12 @@ from __future__ import annotations
 from langchain_core.tools import tool
 
 from concierge.mock_data import (
+    BRANCH_VISITS,
     BRANCHES,
     CUSTOMERS,
     TRANSACTIONS,
     find_branch_by_zip,
+    resolve_customer_by_identifier,
 )
 from concierge.retrieval import retrieve
 
@@ -87,6 +89,62 @@ def recent_transactions(customer_id: str, limit: int = 5) -> list[dict]:
 
 
 @tool
+def branch_visit_history(customer_id: str, limit: int = 5) -> list[dict]:
+    """Retrieve a customer's most recent in-branch visits and interactions.
+
+    Args:
+        customer_id: The customer ID (e.g. CUST-0001).
+        limit: Optional number of visits to return.
+    """
+    if limit <= 0:
+        raise ValueError("limit must be positive")
+    if limit > 50:
+        raise ValueError(
+            f"limit {limit} exceeds the maximum of 50. Pick a smaller number."
+        )
+    if customer_id not in CUSTOMERS:
+        raise ValueError(
+            f"No customer found with ID {customer_id!r}. "
+            "Customer IDs are in the format CUST-####."
+        )
+    visits = BRANCH_VISITS.get(customer_id, [])
+    return [dict(v) for v in visits[:limit]]
+
+
+@tool
+def lookup_customer_by_identifier(identifier_type: str, value: str) -> dict:
+    """Resolve a single customer_id from a phone number, email, card last 4, or SSN last 4.
+
+    Use this whenever the representative supplies an identifier that is not a
+    CUST-#### customer id. Never pass a phone number, email address, SSN or card
+    number into account_lookup's customer_id field. Returns at most one match
+    with masked confirmation fields only.
+
+    Args:
+        identifier_type: One of "phone", "email", "last4_card", "last4_ssn".
+        value: The identifier value the representative supplied.
+    """
+    allowed = {"phone", "email", "last4_card", "last4_ssn"}
+    if identifier_type not in allowed:
+        raise ValueError(
+            f"identifier_type must be one of {sorted(allowed)}. Got {identifier_type!r}."
+        )
+    match = resolve_customer_by_identifier(identifier_type, value)
+    if match is None:
+        return {
+            "match": False,
+            "message": "No customer resolved from that identifier.",
+        }
+    return {
+        "match": True,
+        "customer_id": match["customer_id"],
+        "name": match["name"],
+        "phone_masked": match["phone_masked"],
+        "email_masked": match["email_masked"],
+    }
+
+
+@tool
 def find_branch(zip_code: str) -> dict:
     """Find a Meridian National branch.
 
@@ -133,6 +191,8 @@ TOOLS = [
     search_banking_docs,
     account_lookup,
     recent_transactions,
+    branch_visit_history,
+    lookup_customer_by_identifier,
     find_branch,
     transfer_funds,
 ]

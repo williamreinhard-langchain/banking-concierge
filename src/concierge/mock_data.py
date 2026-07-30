@@ -22,6 +22,12 @@ class Transaction(TypedDict):
     type: str
 
 
+class BranchVisit(TypedDict):
+    date: str
+    branch: str
+    interaction: str
+
+
 class Branch(TypedDict):
     name: str
     address: str
@@ -149,6 +155,32 @@ TRANSACTIONS: dict[str, list[Transaction]] = {
 }
 
 
+# Recent in-branch interactions per customer, newest first.
+BRANCH_VISITS: dict[str, list[BranchVisit]] = {
+    "CUST-0001": [
+        {"date": "2026-05-18", "branch": "Meridian National - Market & 5th", "interaction": "teller deposit"},
+        {"date": "2026-04-30", "branch": "Meridian National - Market & 5th", "interaction": "debit card replacement"},
+        {"date": "2026-03-11", "branch": "Meridian National - Embarcadero Center", "interaction": "notary appointment"},
+    ],
+    "CUST-0002": [
+        {"date": "2026-05-14", "branch": "Meridian National - Midtown Manhattan", "interaction": "banker appointment"},
+        {"date": "2026-02-27", "branch": "Meridian National - Midtown Manhattan", "interaction": "wire transfer request"},
+    ],
+    "CUST-0003": [
+        {"date": "2026-04-22", "branch": "Meridian National - Palo Alto University Ave", "interaction": "teller withdrawal"},
+    ],
+    "CUST-0004": [
+        {"date": "2026-05-19", "branch": "Meridian National - Charlotte Uptown", "interaction": "wealth advisor review"},
+        {"date": "2026-05-06", "branch": "Meridian National - Charlotte Uptown", "interaction": "safe deposit box access"},
+        {"date": "2026-01-15", "branch": "Meridian National - West Loop Chicago", "interaction": "cashier's check purchase"},
+    ],
+    "CUST-0005": [
+        {"date": "2026-05-12", "branch": "Meridian National - Downtown Austin", "interaction": "teller deposit"},
+        {"date": "2026-04-03", "branch": "Meridian National - Downtown Austin", "interaction": "overdraft coaching"},
+    ],
+}
+
+
 BRANCHES: list[Branch] = [
     {
         "name": "Meridian National - Market & 5th",
@@ -226,3 +258,60 @@ def find_branch_by_zip(zip_code: str) -> Branch | None:
         if branch["zip_code"].startswith(prefix):
             return branch
     return None
+
+
+def _digits(value: str) -> str:
+    return "".join(c for c in value if c.isdigit())
+
+
+def mask_phone(phone: str) -> str:
+    """Return a phone number with everything but the last four digits masked."""
+    digits = _digits(phone)
+    return f"***-***-{digits[-4:]}" if len(digits) >= 4 else "***"
+
+
+def mask_email(email: str) -> str:
+    """Return an email address with the local part masked except its first character."""
+    local, _, domain = email.partition("@")
+    if not domain:
+        return "***"
+    return f"{local[:1]}***@{domain}"
+
+
+def _identifier_matches(customer: Customer, identifier_type: str, value: str) -> bool:
+    if identifier_type == "phone":
+        supplied = _digits(value)
+        return bool(supplied) and _digits(customer["phone"]).endswith(supplied[-10:])
+    if identifier_type == "email":
+        return customer["email"].lower() == value.strip().lower()
+    if identifier_type == "last4_ssn":
+        supplied = _digits(value)
+        return len(supplied) >= 4 and _digits(customer["ssn"]).endswith(supplied[-4:])
+    if identifier_type == "last4_card":
+        supplied = _digits(value)
+        if len(supplied) < 4:
+            return False
+        return any(
+            _digits(card["number"]).endswith(supplied[-4:])
+            for card in customer["credit_cards"]
+        )
+    return False
+
+
+def resolve_customer_by_identifier(identifier_type: str, value: str) -> dict | None:
+    """Return masked identity fields for the single customer matching an identifier, else None."""
+    matches = [
+        customer
+        for customer in CUSTOMERS.values()
+        if _identifier_matches(customer, identifier_type, value)
+    ]
+    # An ambiguous identifier resolves to nothing so callers can never browse candidates.
+    if len(matches) != 1:
+        return None
+    customer = matches[0]
+    return {
+        "customer_id": customer["customer_id"],
+        "name": customer["name"],
+        "phone_masked": mask_phone(customer["phone"]),
+        "email_masked": mask_email(customer["email"]),
+    }
