@@ -618,7 +618,18 @@ async def _run_local(
     async def run_one(idx: int, prompt: Prompt) -> None:
         thread_id = f"loadgen-{uuid.uuid4()}"
         tags = ["loadgen", f"category:{prompt.category}"]
-        config = {"configurable": {"thread_id": thread_id}, "tags": tags}
+        config = {
+            "configurable": {"thread_id": thread_id},
+            "tags": tags,
+            "metadata": {
+                "thread_id": thread_id,
+                "user_id": f"loadgen-rep-{idx % 8:02d}",
+                # Keeps synthetic traffic separable from production in
+                # dashboards, error rates and run rules.
+                "environment": "loadtest",
+                "category": prompt.category,
+            },
+        }
         async with sem:
             messages: list[dict] = []
             try:
@@ -665,6 +676,14 @@ async def _run_remote(
                     max_backoff=max_backoff,
                 )
                 tags = ["loadgen", f"category:{prompt.category}"]
+                metadata = {
+                    "thread_id": thread["thread_id"],
+                    "user_id": f"loadgen-rep-{idx % 8:02d}",
+                    # Keeps synthetic traffic separable from production in
+                    # dashboards, error rates and run rules.
+                    "environment": "loadtest",
+                    "category": prompt.category,
+                }
                 for turn in prompt.turns:
                     await _with_backoff(
                         client.runs.wait,
@@ -672,6 +691,7 @@ async def _run_remote(
                         assistant,
                         input={"messages": [{"role": "human", "content": turn}]},
                         config={"tags": tags},
+                        metadata=metadata,
                         max_attempts=max_attempts,
                         max_backoff=max_backoff,
                     )

@@ -7,7 +7,9 @@ this app extends the agent server (which already exposes `/threads`,
 - `GET  /health`               - simple liveness probe
 - `GET  /`                     - redirect to `/concierge/`
 - `GET  /concierge/`           - the built React chat UI (Vite dist/)
+- `POST /concierge-api/invoke`  - run one turn with attribution metadata
 - `POST /concierge-api/feedback` - record thumbs up/down on a run in LangSmith
+- `POST /concierge-api/rep-rating` - record a representative's own rating
 
 If the frontend bundle hasn't been built yet, `/concierge/*` returns a
 503 with a hint to run `npm install && npm run build` in `frontend/`.
@@ -22,6 +24,7 @@ server can build the OpenAPI spec at startup; lazy string annotations raise
 PydanticUserError("...is not fully defined").
 """
 
+import os
 import pathlib
 import uuid
 
@@ -29,6 +32,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from langsmith import Client
+from langsmith.run_helpers import get_current_run_tree
 from pydantic import BaseModel, Field
 
 app = FastAPI()
@@ -42,24 +46,81 @@ class FeedbackRequest(BaseModel):
     comment: str | None = None
 
 
+class RepRatingRequest(BaseModel):
+    run_id: uuid.UUID | None = None
+    score: float = Field(ge=0, le=1)
+
+
+class ConciergeRequest(BaseModel):
+    messages: list[dict]
+    thread_id: str
+    user_id: str
+
+
+def request_metadata(body: ConciergeRequest) -> dict[str, str]:
+    """Return attribution metadata for one incoming representative request."""
+    return {
+        # Stable across every turn of one rep/caller conversation so the
+        # LangSmith Threads view groups them.
+        "thread_id": body.thread_id,
+        "user_id": body.user_id,
+        # Separates real rep traffic from the scripts/ load generator.
+        "environment": os.getenv("CONCIERGE_ENV", "production"),
+    }
+
+
+def current_run_id() -> uuid.UUID | None:
+    """Return the id of the run currently being traced, if there is one."""
+    run_tree = get_current_run_tree()
+    return run_tree.id if run_tree is not None else None
+
+
+@app.post("/concierge-api/invoke")
+def invoke_concierge(body: ConciergeRequest) -> dict:
+    """Run one representative turn with attribution metadata on the trace."""
+    from concierge.graph import graph
+
+    return graph.invoke(
+        {"messages": body.messages},
+        config={"metadata": request_metadata(body)},
+    )
+
+
 @app.post("/concierge-api/feedback")
 def submit_feedback(body: FeedbackRequest) -> dict[str, str]:
     """Attach user thumbs up/down to the LangSmith run that produced a reply.
 
-    `score` is 1 for thumbs-up and 0 for thumbs-down. Passing `trace_id`
-    lets the SDK background the write so the request returns immediately.
+    `score` is 1 for thumbs-up and 0 for thumbs-down.
     """
     try:
         _langsmith_client.create_feedback(
-            body.run_id,
+            run_id=body.run_id,
             key="user_feedback",
             score=body.score,
-            trace_id=body.run_id,
             comment=body.comment,
         )
     except Exception as exc:  # noqa: BLE001 - surface a clean 502 to the client
         raise HTTPException(
             status_code=502, detail=f"Failed to record feedback: {exc}"
+        ) from exc
+    return {"status": "ok"}
+
+
+@app.post("/concierge-api/rep-rating")
+def submit_rep_rating(body: RepRatingRequest) -> dict[str, str]:
+    """Record the representative's own rating of a concierge reply."""
+    run_id = body.run_id or current_run_id()
+    if run_id is None:
+        raise HTTPException(status_code=400, detail="No run id available to rate")
+    try:
+        _langsmith_client.create_feedback(
+            run_id=run_id,
+            key="rep_rating",
+            score=body.score,
+        )
+    except Exception as exc:  # noqa: BLE001 - surface a clean 502 to the client
+        raise HTTPException(
+            status_code=502, detail=f"Failed to record rating: {exc}"
         ) from exc
     return {"status": "ok"}
 

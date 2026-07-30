@@ -28,6 +28,14 @@ CONTEXT_HUB_REPO = "banking-concierge-agent"
 CONTEXT_HUB_VERSION = os.getenv("CONTEXT_HUB_VERSION", "production")
 
 
+_PROMPT_SOURCE: dict[str, str] = {"prompt_source": "unknown"}
+
+
+def prompt_metadata() -> dict[str, str]:
+    """Return metadata describing where the running system prompt came from."""
+    return dict(_PROMPT_SOURCE)
+
+
 def get_prompt() -> str:
     """Return the concierge system prompt, pulled from LangSmith Context Hub.
 
@@ -41,10 +49,16 @@ def get_prompt() -> str:
         agent = Client().pull_agent(CONTEXT_HUB_REPO, version=version)
         content = getattr(agent.files["AGENTS.md"], "content", "")
         if content:
+            _PROMPT_SOURCE.update(
+                prompt_source="context_hub",
+                prompt_commit=str(getattr(agent, "commit_hash", "") or ""),
+                prompt_version=str(CONTEXT_HUB_VERSION or "latest"),
+            )
             return content
     except Exception:
         pass
 
     from concierge.prompts import SYSTEM_PROMPT
 
+    _PROMPT_SOURCE.update(prompt_source="local_fallback", prompt_commit="")
     return SYSTEM_PROMPT

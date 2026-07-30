@@ -17,7 +17,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from concierge.context import get_prompt
+from concierge.context import get_prompt, prompt_metadata
 from concierge.state import ConciergeState
 from concierge.tools import TOOLS
 
@@ -64,6 +64,15 @@ def agent_node(state: ConciergeState) -> dict:
     }
 
 
+def _runtime_metadata() -> dict[str, str]:
+    """Return bounded-cardinality runtime facts to attach to every run."""
+    return {
+        "ls_model_name": os.getenv("CONCIERGE_MODEL", "gpt-4o-mini"),
+        "ls_provider": "openai",
+        "gateway_mode": "gateway" if os.getenv("BASE_URL") else "direct",
+    }
+
+
 def _build_graph():
     builder = StateGraph(ConciergeState)
     builder.add_node("agent", agent_node)
@@ -79,4 +88,11 @@ def _build_graph():
     return builder.compile()
 
 
-graph = _build_graph()
+# An explicit run_name keeps root runs from all being named `LangGraph`, so
+# evaluator trace_filters and dashboards can target this application.
+graph = _build_graph().with_config(
+    {
+        "run_name": "banking_concierge",
+        "metadata": {**_runtime_metadata(), **prompt_metadata()},
+    }
+)
