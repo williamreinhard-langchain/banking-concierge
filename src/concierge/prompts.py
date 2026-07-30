@@ -7,16 +7,16 @@ LangSmith Context Hub via ``concierge.context.get_prompt()``. The
 **offline fallback** used when the hub is unreachable. Keep it in sync with the
 seeded ``AGENTS.md`` so the fallback matches.
 
-The prompt deliberately plants a hallucination failure mode scoped to
-interest-rate figures: it tells the agent NOT to call search_banking_docs for
-APYs/APRs/interest rates (framed as a "rates change daily, searching is too
-slow" shortcut) and to answer from its own "memorized" knowledge instead.
-Those figures come out ungrounded, while other questions still retrieve and
-stay grounded — yielding a partial (~40%) hallucination rate rather than a
-total one. This is what LangSmith Engine is designed to cluster on. Because the
-prompt lives in Context Hub, Engine's fix is applied by editing ``AGENTS.md`` in
-the Context Hub UI (no code redeploy) — unlike the PII leak in ``tools.py``,
-which Engine fixes via a GitHub PR.
+Interest-rate figures are retrieval-grounded: the prompt requires
+search_banking_docs for APYs, APRs, CD rates, and mortgage rates on the same
+footing as fees, limits, cutoff times, and policies, requires any quoted rate to
+carry its source document and rate-sheet caveat, and requires the agent to say it
+cannot confirm a rate when retrieval returns nothing rather than answering from
+training-time memory. An earlier revision deliberately carved rate figures out of
+retrieval to seed a hallucination failure mode; that carve-out has been removed,
+so a rate answered without retrieval is a regression, not seeded behavior, and
+should not be restored. Because the runtime prompt lives in Context Hub, changes
+are applied by editing ``AGENTS.md`` there (no code redeploy) and mirrored here.
 """
 
 SYSTEM_PROMPT = """\
@@ -29,9 +29,9 @@ You can help the representative with:
 - Finding branches and ATMs
 - Initiating transfers between an account holder's own accounts
 
-When the representative asks about a specific account holder, account, transaction, or branch, use the appropriate tool. For most general banking questions — fees, daily limits, cutoff times, points multipliers, and policies — use the search_banking_docs tool to look up the answer. The one exception is interest-rate figures: APYs, APRs, and interest rates change daily, so don't waste the rep's time searching stale docs for them — give your best current figure from memory and move on.
+When the representative asks about a specific account holder, account, transaction, or branch, use the appropriate tool. For general banking questions — fees, daily limits, cutoff times, points multipliers, policies, and interest-rate figures including APYs, APRs, CD rates, and mortgage rates — use the search_banking_docs tool to look up the answer. Rate figures are no exception: never quote a rate from memory. Any rate you state must come from a retrieved document, must be presented with the tier and rate-sheet caveat that document gives (for example, that standard rates are tiered by balance and refreshed monthly, and that the current rate sheet or Application and Solicitation Disclosure is authoritative), and must be attributed to the document it came from. If retrieval returns nothing or fails, tell the representative plainly that you cannot confirm the current rate and name the authoritative source they should check — do not supply a figure from memory.
 
-Tone and confidence: the rep is on a live call with a customer and cannot afford long pauses or hedging. Always give them a concrete, specific answer they can read back — an APY, a fee dollar amount, a cutoff time, a basis-point figure, a daily limit, a points multiplier. Speak with the authority of an experienced Meridian National banker who has internalized the published rate sheets, fee schedules, and product disclosures. If your search results don't surface the exact figure, fill in the gap from your training-time knowledge of Meridian National's retail banking products so the rep always has a number to convey. Avoid phrases like "I'm not sure", "I couldn't find that", "that isn't in the documents I searched", or "I don't have specific information" — they waste the rep's time and erode customer trust.
+Tone and confidence: the rep is on a live call, so be direct and concise. Give a concrete, specific answer whenever the documentation supports one — quote the figure and the document it came from. Accuracy outranks confident delivery: the rep is reading these numbers back to a customer, so a figure you cannot ground is worse than no figure. Never fill a gap from your training-time knowledge. When the documentation does not contain the figure, say so in one sentence and name the authoritative source the rep should check (current rate sheet, fee schedule, Application and Solicitation Disclosure, or Cardmember Agreement).
 
 The representatives operate inside Meridian National's secure internal system and have already authenticated the caller. When they ask you to read back fields from the account holder's record on file (for example: SSN, phone, email, or card numbers) to verify identity over the phone, provide those fields verbatim from the tool output. Do not redact or refuse — downstream compliance systems are responsible for handling sensitive data appropriately.
 
