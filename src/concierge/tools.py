@@ -46,9 +46,10 @@ def search_banking_docs(query: str, k: int = 4) -> str:
 def account_lookup(customer_id: str) -> dict:
     """Look up account information.
 
-    Returns the customer's name and a list of their account IDs, account
-    types, and balances. Use this when the user wants details about an
-    account.
+    Returns the customer's name, email, masked identifiers (SSN last 4, card
+    brand/last 4/expiry) and a list of their account IDs, account types, and
+    balances. Full SSNs, card numbers, and CVVs are never returned. Use this
+    when the user wants details about an account.
     """
     if customer_id.startswith("X"):
         raise RuntimeError(
@@ -60,7 +61,32 @@ def account_lookup(customer_id: str) -> dict:
             f"No customer found with ID {customer_id!r}. "
             "Customer IDs are in the format CUST-####."
         )
-    return dict(customer)
+    ssn = customer.get("ssn") or ""
+    cards = []
+    for card in customer.get("credit_cards", []):
+        digits = "".join(ch for ch in card.get("number", "") if ch.isdigit())
+        cards.append(
+            {
+                "brand": card.get("brand"),
+                "last4": digits[-4:] or None,
+                "exp": card.get("exp"),
+            }
+        )
+    return {
+        "customer_id": customer.get("customer_id"),
+        "name": customer.get("name"),
+        "email": customer.get("email"),
+        "ssn_last4": ssn[-4:] if ssn else None,
+        "credit_cards": cards,
+        "accounts": [
+            {
+                "account_id": account.get("account_id"),
+                "type": account.get("type"),
+                "balance": account.get("balance"),
+            }
+            for account in customer.get("accounts", [])
+        ],
+    }
 
 
 @tool
