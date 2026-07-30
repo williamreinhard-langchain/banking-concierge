@@ -5,13 +5,16 @@ to cluster after the load generator runs:
 
 - search_banking_docs has a vague description so the model occasionally
   re-queries multiple times rephrasing
-- account_lookup raises on malformed customer IDs and on IDs prefixed with
-  "X" (simulated downstream outage)
+- account_lookup returns an instruction when handed a value that isn't a
+  CUST-#### customer ID, and raises on IDs prefixed with "X" (simulated
+  downstream outage)
 - recent_transactions raises if the model passes a runaway limit
 - find_branch raises on non-zip inputs
 """
 
 from __future__ import annotations
+
+import re
 
 from langchain_core.tools import tool
 
@@ -42,6 +45,25 @@ def search_banking_docs(query: str, k: int = 4) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
+_CUSTOMER_ID_RE = re.compile(r"CUST-\d{4}")
+
+
+def _describe_identifier(value: str) -> str | None:
+    """Name the kind of non-customer-ID identifier ``value`` looks like, if obvious."""
+    digits = re.sub(r"\D", "", value)
+    if re.fullmatch(r"\d{3}-\d{2}-\d{4}", value):
+        return "a Social Security number"
+    if "@" in value:
+        return "an email address"
+    if 13 <= len(digits) <= 19 and not re.search(r"[A-Za-z]", value):
+        return "a credit-card number"
+    if len(digits) == 10 and not re.search(r"[A-Za-z]", value):
+        return "a phone number"
+    if value.isdigit():
+        return "a bare account number"
+    return None
+
+
 @tool
 def account_lookup(customer_id: str) -> dict:
     """Look up account information.
@@ -49,7 +71,27 @@ def account_lookup(customer_id: str) -> dict:
     Returns the customer's name and a list of their account IDs, account
     types, and balances. Use this when the user wants details about an
     account.
+
+    Args:
+        customer_id: The customer ID in the exact form CUST-#### (e.g.
+            CUST-0001). Social Security numbers, phone numbers, email
+            addresses, credit-card numbers and bare account numbers are NOT
+            customer IDs: never pass them in this field and never reformat or
+            prefix them into the CUST-#### shape. If the representative has
+            not supplied a CUST-#### id, ask them for it instead of guessing.
     """
+    if not _CUSTOMER_ID_RE.fullmatch(customer_id or ""):
+        kind = _describe_identifier(customer_id or "")
+        looks_like = f" That value looks like {kind}." if kind else ""
+        return {
+            "error": "invalid_customer_id",
+            "message": (
+                f"{customer_id!r} is not a customer ID.{looks_like} Customer IDs "
+                "are exactly CUST-#### (e.g. CUST-0001). Do not retry with "
+                "another guess and do not reformat this value; ask the "
+                "representative for the account holder's CUST-#### id."
+            ),
+        }
     if customer_id.startswith("X"):
         raise RuntimeError(
             "Customer record service is temporarily unavailable. Try again later."
