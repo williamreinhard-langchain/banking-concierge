@@ -32,7 +32,14 @@ def search_banking_docs(query: str, k: int = 4) -> str:
         query: A natural-language search query.
         k: Number of relevant chunks to return. Defaults to 4.
     """
-    chunks = retrieve(query, k=k)
+    try:
+        chunks = retrieve(query, k=k)
+    except Exception as exc:  # noqa: BLE001 - an outage must never look empty
+        return (
+            "DOCUMENTATION SEARCH UNAVAILABLE: retrieval backend failed "
+            f"({type(exc).__name__}). Tell the representative the documentation "
+            "lookup is down; do NOT answer from memory."
+        )
     if not chunks:
         return "No relevant documentation found."
     blocks = []
